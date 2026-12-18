@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inside a neural network</title>
+<meta name="claude:search" content="An interactive 3D neural network playground. Rotate the network, train it live on circle, XOR or spiral data, change layers and neurons, and tap a neuron to see what it has learned.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef0fb;--panel:#fff;--ink:#191b3a;--soft:#5d6088;--pos:#e07a00;--neg:#2563eb;--line:#d5d8ee}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#14153a;--panel:#1e2050;--ink:#eef0ff;--soft:#a5a9d6;--pos:#ffb020;--neg:#4cc9f0;--line:#33366e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#14153a;--panel:#1e2050;--ink:#eef0ff;--soft:#a5a9d6;--pos:#ffb020;--neg:#4cc9f0;--line:#33366e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px}
+h1{font-size:clamp(28px,7vw,48px);line-height:1.05;margin:4px 0}
+p{margin:6px 0;color:var(--soft)}
+#net{width:100%;height:380px;touch-action:none;cursor:grab;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:7px 15px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--pos)}
+.row{display:flex;flex-wrap:wrap;gap:16px}
+.box{background:var(--panel);border-radius:18px;padding:14px;flex:1;min-width:260px}
+#map{width:100%;max-width:300px;aspect-ratio:1;border-radius:10px;cursor:crosshair;display:block}
+input{width:100%;accent-color:var(--pos)}
+b{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<main>
+<h1>Watch a neural network learn</h1>
+<p>Press Train, drag to spin the network, and tap any neuron to see what it detects.</p>
+<canvas id="net" aria-label="3D neural network"></canvas>
+<div class="bar">
+<button id="go">▶ Train</button><button id="step">Step</button><button id="reset">Reset</button>
+<span>Epoch <b id="ep">0</b></span><span>Loss <b id="loss">–</b></span><span>Accuracy <b id="acc">–</b></span>
+</div>
+<div class="row">
+<div class="box">
+<strong id="title">Network output</strong>
+<canvas id="map" width="240" height="240"></canvas>
+<p id="info">Tap the map to send a point through the network.</p>
+</div>
+<div class="box">
+<strong>Data to learn</strong>
+<div class="bar" id="data"></div>
+<label>Hidden layers: <b id="lv">2</b><input id="layers" type="range" min="1" max="3" value="2"></label>
+<label>Neurons per layer: <b id="nv">5</b><input id="size" type="range" min="1" max="8" value="5"></label>
+<label>Learning rate: <b id="rv">0.10</b><input id="rate" type="range" min="0.01" max="0.3" step="0.01" value="0.1"></label>
+<p>Orange connections push a neuron up; blue ones push it down. Thicker means stronger. Try the spiral with only one neuron, then add more.</p>
+</div>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i),net=$('net'),g=net.getContext('2d'),map=$('map'),m=map.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let S,W,B,pts,kind='Circle',epoch=0,run=false,sel=null,probe=[.3,.3],rx=-.25,ry=-.5,drag=null,moved=0,nodes=[],t=0;
+const R=()=>Math.random()*2-1;
+function makeData(){pts=[];for(let i=0;i<180;i++){let x=R(),y=R(),c;
+if(kind=='Circle')c=x*x+y*y<.45?1:0;
+else if(kind=='XOR')c=x*y>0?1:0;
+else{c=i%2;const r=.08+.9*((i>>1)/90),a=r*7+c*Math.PI;x=r*Math.cos(a)+R()*.03;y=r*Math.sin(a)+R()*.03}
+pts.push([x,y,c])}}
+function init(){const L=+$('layers').value,n=+$('size').value;S=[2,...Array(L).fill(n),1];
+W=S.slice(1).map((o,l)=>Array.from({length:o},()=>Array.from({length:S[l]},R)));
+B=S.slice(1).map(o=>Array.from({length:o},()=>R()*.5));epoch=0;sel=null}
+function fwd(x,y){const A=[[x,y]];W.forEach((layer,l)=>A.push(layer.map((w,j)=>{const z=w.reduce((s,v,i)=>s+v*A[l][i],B[l][j]);return l==W.length-1?1/(1+Math.exp(-z)):Math.tanh(z)})));return A}
+function train(n){const lr=+$('rate').value;while(n--){for(let k=0;k<pts.length;k++){const p=pts[Math.random()*pts.length|0],A=fwd(p[0],p[1]);let d=[A[A.length-1][0]-p[2]];
+for(let l=W.length-1;l>=0;l--){const prev=A[l].map((a,i)=>d.reduce((s,dj,j)=>s+dj*W[l][j][i],0)*(1-a*a));
+W[l].forEach((w,j)=>{w.forEach((_,i)=>w[i]-=lr*d[j]*A[l][i]);B[l][j]-=lr*d[j]});d=prev}}epoch++}}
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function drawMap(){const N=30,c=240/N,pos=css('--pos'),neg=css('--neg');m.clearRect(0,0,240,240);
+for(let i=0;i<N;i++)for(let j=0;j<N;j++){const A=fwd(i/N*2-1+1/N,j/N*2-1+1/N);let v=sel?A[sel[0]][sel[1]]:A[A.length-1][0];if(!sel||sel[0]==S.length-1)v=v*2-1;
+m.globalAlpha=Math.min(1,Math.abs(v))*.55;m.fillStyle=v>0?pos:neg;m.fillRect(i*c,j*c,c+1,c+1)}
+m.globalAlpha=1;const dot=(x,y,r,f)=>{m.beginPath();m.arc((x+1)*120,(y+1)*120,r,0,7);m.fillStyle=f;m.fill()};
+pts.forEach(p=>dot(p[0],p[1],2.6,p[2]?pos:neg));dot(probe[0],probe[1],7,css('--ink'))}
+function stats(){let L=0,ok=0;pts.forEach(p=>{const o=fwd(p[0],p[1]).at(-1)[0];L-=Math.log((p[2]?o:1-o)+1e-7);ok+=(o>.5)==p[2]});
+$('ep').textContent=epoch;$('loss').textContent=(L/pts.length).toFixed(3);$('acc').textContent=Math.round(ok/pts.length*100)+'%';
+const o=fwd(...probe).at(-1)[0];$('title').textContent=sel?'What this neuron detects':'Network output';
+$('info').textContent=`Point (${probe[0].toFixed(2)}, ${probe[1].toFixed(2)}) is ${Math.round(Math.max(o,1-o)*100)}% ${o>.5?'orange':'blue'}.`;drawMap()}
+function draw(){const w=net.clientWidth,h=net.clientHeight,d=devicePixelRatio||1;
+if(net.width!=Math.round(w*d)){net.width=Math.round(w*d);net.height=Math.round(h*d)}
+g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+if(!drag&&!still){t+=.006;}
+const ay=ry+Math.sin(t)*.35,A=fwd(...probe),pos=css('--pos'),neg=css('--neg');
+nodes=S.map((n,l)=>Array.from({length:n},(_,j)=>{const x=(l/(S.length-1)-.5)*Math.min(w*.8,600),a=j/n*6.283+l*.5,r=n>1?35+n*11:0,y=Math.cos(a)*r,z=Math.sin(a)*r;
+const X=x*Math.cos(ay)+z*Math.sin(ay),Z=z*Math.cos(ay)-x*Math.sin(ay),Y=y*Math.cos(rx)-Z*Math.sin(rx),D=y*Math.sin(rx)+Z*Math.cos(rx),s=600/(600+D);
+return{x:w/2+X*s,y:h/2+Y*s,s,l,j}}));
+W.forEach((layer,l)=>layer.forEach((ws,j)=>ws.forEach((v,i)=>{const a=nodes[l][i],b=nodes[l+1][j],c=v>0?pos:neg;
+g.strokeStyle=g.fillStyle=c;g.globalAlpha=Math.min(.8,.12+Math.abs(v)*.2);g.lineWidth=Math.min(5,.4+Math.abs(v))*a.s;
+g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();
+if(!still){const q=(performance.now()/(run?600:1600)+i*.17+j*.31)%1;g.globalAlpha=Math.min(1,Math.abs(v*A[l][i]));g.beginPath();g.arc(a.x+(b.x-a.x)*q,a.y+(b.y-a.y)*q,2.8*a.s,0,7);g.fill()}})));
+nodes.flat().sort((a,b)=>a.s-b.s).forEach(n=>{const v=A[n.l][n.j],r=14*n.s,c=v>(n.l==S.length-1?.5:0)?pos:neg;
+const gr=g.createRadialGradient(n.x-r/3,n.y-r/3,1,n.x,n.y,r);gr.addColorStop(0,'#fff');gr.addColorStop(.6,c);gr.addColorStop(1,c);
+g.globalAlpha=1;g.fillStyle=gr;g.shadowColor=c;g.shadowBlur=Math.min(1,Math.abs(v))*22;g.beginPath();g.arc(n.x,n.y,r,0,7);g.fill();g.shadowBlur=0;
+if(sel&&sel[0]==n.l&&sel[1]==n.j){g.strokeStyle=css('--ink');g.lineWidth=3;g.beginPath();g.arc(n.x,n.y,r+5,0,7);g.stroke()}});
+g.fillStyle=css('--soft');g.textAlign='center';g.font='13px sans-serif';
+g.fillText('inputs',w*.12,h-8);g.fillText('hidden',w/2,h-8);g.fillText('output',w*.88,h-8)}
+let frame=0;function loop(){if(run){train(1);if(++frame%4==0)stats()}draw();requestAnimationFrame(loop)}
+net.onpointerdown=e=>{drag=[e.clientX,e.clientY];moved=0;net.setPointerCapture(e.pointerId)};
+net.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];ry+=dx*.008;rx=Math.max(-1.3,Math.min(1.3,rx-dy*.008));moved+=Math.abs(dx)+Math.abs(dy);drag=[e.clientX,e.clientY]};
+net.onpointerup=e=>{drag=null;if(moved>8)return;const b=net.getBoundingClientRect(),n=nodes.flat().find(n=>Math.hypot(n.x-(e.clientX-b.left),n.y-(e.clientY-b.top))<22);sel=n&&n.l?[n.l,n.j]:null;stats()};
+net.onpointercancel=()=>drag=null;
+map.onclick=e=>{const b=map.getBoundingClientRect();probe=[(e.clientX-b.left)/b.width*2-1,(e.clientY-b.top)/b.height*2-1];stats()};
+const setRun=v=>{run=v;$('go').textContent=v?'❚❚ Pause':'▶ Train';stats()};
+$('go').onclick=()=>setRun(!run);$('step').onclick=()=>{train(1);stats()};
+$('reset').onclick=()=>{init();setRun(false)};
+['layers','size'].forEach(i=>$(i).oninput=()=>{$('lv').textContent=$('layers').value;$('nv').textContent=$('size').value;init();stats()});
+$('rate').oninput=e=>$('rv').textContent=(+e.target.value).toFixed(2);
+['Circle','XOR','Spiral'].forEach(k=>{const b=document.createElement('button');b.textContent=k;b.setAttribute('aria-pressed',k==kind);
+b.onclick=()=>{kind=k;[...$('data').children].forEach(c=>c.setAttribute('aria-pressed',c==b));makeData();init();setRun(false)};$('data').append(b)});
+makeData();init();stats();loop();
+</script>
+</body>
+</html>
